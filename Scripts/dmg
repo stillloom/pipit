@@ -28,5 +28,5 @@ notarize "$image" "$image"
 hdiutil verify "$image"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$image"
 mv "$image" dist/Pipit.dmg
-(cd dist && shasum -a 256 Pipit.dmg > SHA256SUMS)
+(cd dist && LC_ALL=C shasum -a 256 Pipit.dmg > SHA256SUMS)
 echo "Built $PWD/dist/Pipit.dmg"
