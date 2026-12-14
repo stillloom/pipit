@@ -17,4 +17,6 @@ The app bundles accepted widgets at build time. A shared folder updates when Pip
 
 Use macOS 14 or later with Xcode 16 or newer. Run `Scripts/swift run Pipit` for development and `Scripts/build` to package a local app. The package has no third-party dependencies.
 
+`Scripts/swift test` uses local stand-ins for Claude Code and Codex. To generate and preview a Tokyo clock with each signed-in tool, run `PIPIT_TEST_SUBSCRIPTIONS=1 Scripts/swift test --filter testLiveLoginAndClockWhenRequested`. This uses one request on each account.
+
 The renderer in [Renderer.js](Sources/PipitCore/Renderer.js) runs under the JavaScript for Automation interpreter in macOS. It must stay self-contained. Changes to its bytes affect which older plugins Pipit recognizes as its own. Keep [the field reference](docs/widgets.md), validation, model instructions and tests in sync.

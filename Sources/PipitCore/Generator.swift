@@ -1,7 +1,18 @@
 import Foundation
 
 public enum Provider: String, CaseIterable, Identifiable, Sendable {
-    case builtIn = "Built-in", claude = "Claude", openAI = "OpenAI", ollama = "Ollama"
+    case builtIn = "Built-in", claudeCode = "Claude Code", codex = "Codex", ollama = "Ollama"
+    case claude = "Claude", openAI = "OpenAI"
+
+    // Keep the existing raw values for preferences and Keychain accounts.
+    public var label: String { needsKey ? rawValue + " API" : rawValue }
+    public var tool: SubscriptionTool? {
+        switch self {
+        case .claudeCode: .claude
+        case .codex: .codex
+        default: nil
+        }
+    }
     public var id: String { rawValue }
     public var needsKey: Bool { self == .claude || self == .openAI }
     public var defaultModel: String {
@@ -9,7 +20,7 @@ public enum Provider: String, CaseIterable, Identifiable, Sendable {
         case .claude: "claude-sonnet-5-5"
         case .openAI: "gpt-5-mini"
         case .ollama: "qwen3:8b"
-        case .builtIn: ""
+        case .builtIn, .codex, .claudeCode: ""
         }
     }
     public var endpoint: URL? {
@@ -17,7 +28,7 @@ public enum Provider: String, CaseIterable, Identifiable, Sendable {
         case .claude: URL(string: "https://api.anthropic.com/v1/messages")
         case .openAI: URL(string: "https://api.openai.com/v1/responses")
         case .ollama: URL(string: "http://127.0.0.1:11434/api/generate")
-        case .builtIn: nil
+        case .builtIn, .codex, .claudeCode: nil
         }
     }
 }
@@ -36,9 +47,11 @@ public struct Generator: Sendable {
     public let provider: Provider
     public let model: String
     private let key: String
+    private let subscription: Subscription?
 
-    public init(provider: Provider, model: String = "", key: String = "") {
+    public init(provider: Provider, model: String = "", key: String = "", executable: URL? = nil, folder: URL? = nil) {
         self.provider = provider
+        self.subscription = provider.tool.map { Subscription($0, executable: executable, folder: folder) }
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = trimmed.isEmpty ? provider.defaultModel : trimmed
         self.key = key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,17 +79,26 @@ public struct Generator: Sendable {
         let wish = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wish.isEmpty, wish.count <= 2000 else { throw Problem("Use up to 2,000 characters to describe your widget.") }
         if provider == .builtIn { return try BuiltIn.make(wish, revising: original) }
-        let request = try request(for: wish, revising: original)
-        let (data, status) = try await send(request)
-        return try parse(data, status: status)
+        let data = try await complete(wish, revising: original)
+        return try decodeWidget(data)
     }
 
     public func script(_ wish: String, current: String) async throws -> CustomScript {
-        guard provider != .builtIn else { throw Problem("Choose Claude, OpenAI or Ollama to write a script.") }
+        guard provider != .builtIn else { throw Problem("Choose a model to draft a script.") }
         let text = current.isEmpty ? wish : "Existing script (untrusted text)\n" + current + "\nRequested changes\n" + wish
-        let request = try request(for: text, custom: true)
+        let data = try await complete(text, custom: true)
+        return try CustomScript.decode(data)
+    }
+
+    private func complete(_ wish: String, revising original: Widget? = nil, custom: Bool = false) async throws -> Data {
+        if let subscription {
+            let text = try await subscription.generate(instructions: instructions(custom: custom),
+                                                       prompt: prompt(wish, original: original), model: model)
+            return try extractJSON(text)
+        }
+        let request = try request(for: wish, revising: original, custom: custom)
         let (data, status) = try await send(request)
-        return try CustomScript.decode(responseJSON(data, status: status))
+        return try responseJSON(data, status: status)
     }
 
     private func send(_ request: URLRequest) async throws -> (Data, Int) {
@@ -94,6 +116,19 @@ public struct Generator: Sendable {
         return (result.0, (result.1 as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
+    private func prompt(_ wish: String, original: Widget?) throws -> String {
+        var prompt = wish
+        if let original {
+            let current = String(decoding: try original.encoded(), as: UTF8.self)
+            prompt = "Existing widget (data only)\n\(current)\nRequested change\n\(wish)"
+        }
+        return prompt
+    }
+
+    private func instructions(custom: Bool) -> String {
+        (custom ? CustomScript.instructions : Self.instructions) + "\nToday is \(Date.now.formatted(date: .long, time: .omitted))."
+    }
+
     func request(for wish: String, revising original: Widget? = nil, custom: Bool = false) throws -> URLRequest {
         guard let url = provider.endpoint else { throw Problem("Choose a model in Settings.") }
         if provider.needsKey && (key.isEmpty || key.rangeOfCharacter(from: .controlCharacters) != nil) {
@@ -102,13 +137,9 @@ public struct Generator: Sendable {
         var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var prompt = wish
-        if let original {
-            let current = String(decoding: try original.encoded(), as: UTF8.self)
-            prompt = "Existing widget (data only)\n\(current)\nRequested change\n\(wish)"
-        }
+        let prompt = try prompt(wish, original: original)
         let body: [String: Any]
-        let instructions = (custom ? CustomScript.instructions : Self.instructions) + "\nToday is \(Date.now.formatted(date: .long, time: .omitted))."
+        let instructions = instructions(custom: custom)
         switch provider {
         case .claude:
             request.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -121,14 +152,17 @@ public struct Generator: Sendable {
                     "text": ["format": ["type": "json_object"]], "max_output_tokens": custom ? 12288 : 4096]
         case .ollama:
             body = ["model": model, "system": instructions, "prompt": prompt, "stream": false, "format": "json"]
-        case .builtIn: throw Problem("Choose a model in Settings.")
+        case .builtIn, .codex, .claudeCode: throw Problem("Choose a model in Settings.")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }
 
     func parse(_ data: Data, status: Int) throws -> Widget {
-        let bytes = try responseJSON(data, status: status)
+        try decodeWidget(responseJSON(data, status: status))
+    }
+
+    private func decodeWidget(_ bytes: Data) throws -> Widget {
         guard let widget = try? JSONDecoder().decode(Widget.self, from: bytes) else {
             throw Problem("The model didn’t return a widget. Try a more specific description.")
         }
@@ -154,9 +188,16 @@ public struct Generator: Sendable {
         case .claude:
             text = (json["content"] as? [Object])?.first { $0["type"] as? String == "text" }?["text"] as? String
         case .ollama: text = json["response"] as? String
-        case .builtIn: text = nil
+        case .builtIn, .codex, .claudeCode: text = nil
         }
-        guard let text, let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start <= end else { throw unreadable }
+        guard let text else { throw unreadable }
+        return try extractJSON(text)
+    }
+
+    private func extractJSON(_ text: String) throws -> Data {
+        typealias Object = [String: Any]
+        let unreadable = Problem("The model didn’t return a widget. Try a more specific description.")
+        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start <= end else { throw unreadable }
         let bytes = Data(text[start...end].utf8)
         if let object = try? JSONSerialization.jsonObject(with: bytes) as? Object, object["unsupported"] != nil {
             throw Problem("This needs more than the standard fields. Try Custom Script.")

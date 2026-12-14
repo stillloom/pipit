@@ -68,7 +68,24 @@ final class Preferences {
         models[provider.id] ?? provider.defaultModel
     }
 
-    func save(provider: Provider, model: String, key: String) throws {
+    func paths(_ provider: Provider) -> ToolPaths {
+        let path = defaults.string(forKey: "executable." + provider.id)
+        let folder = defaults.string(forKey: "accountFolder." + provider.id)
+        return ToolPaths(executable: path.map { URL(fileURLWithPath: $0) },
+                         folder: folder.map { URL(fileURLWithPath: $0, isDirectory: true) })
+    }
+
+    func generator(for provider: Provider, key: String) -> Generator {
+        let paths = paths(provider)
+        return Generator(provider: provider, model: model(provider), key: key,
+                         executable: paths.executable, folder: paths.folder)
+    }
+
+    func save(provider: Provider, model: String, key: String, paths: ToolPaths) throws {
+        if provider.tool != nil {
+            defaults.set(paths.executable?.path, forKey: "executable." + provider.id)
+            defaults.set(paths.folder?.path, forKey: "accountFolder." + provider.id)
+        }
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { try Keyring.save(trimmed, for: provider) }
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -62,7 +62,7 @@ struct Detail: View {
 
     @ViewBuilder private var status: some View {
         if work.generating {
-            Text(work.preferences.provider == .builtIn ? "Making widget…" : "Asking \(work.preferences.provider.rawValue)…")
+            Text(work.preferences.provider == .builtIn ? "Making widget…" : "Asking \(work.preferences.provider.label)…")
         } else if work.loading { Text("Running…") }
         else if work.trying { Text("Live in your menu bar while the editor is open.") }
         else if let message = work.message { Text(message) }

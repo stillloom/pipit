@@ -32,7 +32,7 @@ struct ScriptStudio: View {
             HStack {
                 TextField("Describe a script or a change…", text: $wish, axis: .vertical)
                     .font(.system(size: 15, design: .serif)).lineLimit(1...3).textFieldStyle(.plain)
-                Button(prefs.provider == .builtIn ? "Choose Model…" : prefs.provider.rawValue) { settings = true }
+                Button(prefs.provider == .builtIn ? "Choose Model…" : prefs.provider.label) { settings = true }
                     .buttonStyle(.borderless)
                 if let task {
                     WaitingBird()
@@ -44,7 +44,7 @@ struct ScriptStudio: View {
                 }
             }.padding(10).background(Color.field, in: RoundedRectangle(cornerRadius: 9))
             if !script.script.isEmpty && prefs.provider != .builtIn {
-                Text("Revise sends the full script to \(prefs.provider.rawValue). Remove any secrets first.")
+                Text("Revise sends the full script to \(prefs.provider.label). Remove any secrets first.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             HStack {
@@ -100,7 +100,7 @@ struct ScriptStudio: View {
             do {
                 let key = try Keyring.read(provider)
                 if provider.needsKey && key.isEmpty { settings = true; return }
-                let client = Generator(provider: provider, model: prefs.model(provider), key: key)
+                let client = prefs.generator(for: provider, key: key)
                 let output = try await client.script(input, current: before.script)
                 try Task.checkCancellation()
                 guard script == before else { throw Problem("The script changed while the model was working. Try again.") }

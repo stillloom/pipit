@@ -29,7 +29,7 @@ final class GeneratorTests: XCTestCase {
                 XCTAssertNil(request.value(forHTTPHeaderField: "x-api-key"))
                 XCTAssertEqual(object["stream"] as? Bool, false)
                 response = ["response": payload]
-            case .builtIn: return XCTFail()
+            case .builtIn, .codex, .claudeCode: return XCTFail()
             }
             let bytes = try JSONSerialization.data(withJSONObject: response)
             XCTAssertEqual(try generator.parse(bytes, status: 200), widget)

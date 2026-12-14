@@ -56,17 +56,30 @@ import SwiftUI
             try await capture("new-dark")
             work.page = .library
             try await capture("library")
-            work.showScript = true
-            try await Task.sleep(for: .milliseconds(450))
-            if let sheet = window.attachedSheet {
+            func captureSheet(_ name: String) async throws {
+                try await Task.sleep(for: .milliseconds(900))
+                guard let sheet = window.attachedSheet else { throw Problem("No sheet") }
                 let snap = Process()
                 snap.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                snap.arguments = ["-x", "-o", "-l", String(sheet.windowNumber), directory.appendingPathComponent("script.png").path]
+                snap.arguments = ["-x", "-o", "-l", String(sheet.windowNumber), directory.appendingPathComponent(name + ".png").path]
                 try snap.run()
                 snap.waitUntilExit()
             }
+            work.showScript = true
+            try await captureSheet("script")
             work.showScript = false
             try await Task.sleep(for: .milliseconds(400))
+            if CommandLine.arguments.contains("--subscription-screens") {
+                for provider in [Provider.claudeCode, .codex] {
+                    work.pendingProvider = provider
+                    work.showSettings = true
+                    try await captureSheet(provider.id)
+                    work.showSettings = false
+                    try await Task.sleep(for: .milliseconds(400))
+                    window.appearance = NSAppearance(named: .aqua)
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                }
+            }
             exit(0)
         } catch {
             FileHandle.standardError.write(Data("Screenshot error: \(error)\n".utf8))

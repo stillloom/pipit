@@ -1,0 +1,124 @@
+import SwiftUI
+import PipitCore
+
+struct ToolPaths: Hashable {
+    var executable: URL?
+    var folder: URL?
+}
+
+struct SubscriptionSettings: View {
+    let tool: SubscriptionTool
+    @Binding var paths: ToolPaths
+    @Binding var verified: SubscriptionTool?
+    @Binding var model: String
+    @State private var advanced = false
+    @State private var checking = true
+    @State private var errorText: String?
+    @State private var detected: URL?
+    @State private var attempt = 0
+    @State private var copied = false
+
+    private struct Check: Equatable {
+        let paths: ToolPaths
+        let attempt: Int
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if checking {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking \(tool.title)…").foregroundStyle(.secondary)
+                }
+            } else if let errorText {
+                Note(text: errorText)
+                HStack {
+                    if detected == nil {
+                        Link("Install \(tool.title) ↗", destination: tool.setup)
+                    } else {
+                        Button(copied ? "Copied" : "Copy Sign-In Command") {
+                            let client = Subscription(tool, executable: detected, folder: paths.folder)
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(client.loginCommand, forType: .string)
+                            copied = true
+                        }.help("Paste the command in Terminal to sign in with \(tool.account).")
+                    }
+                    Spacer()
+                    Button("Check Again") { attempt += 1 }
+                }
+            } else {
+                Label("Signed in with \(tool.account)", systemImage: "checkmark.circle.fill")
+                    .labelStyle(AccountLabel())
+                Text("Requests count toward your plan’s usage limits.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+
+        DisclosureGroup("Options", isExpanded: $advanced) {
+            TextField("Model", text: $model, prompt: Text("\(tool.title) default"))
+            location("Command", url: detected, custom: paths.executable != nil) {
+                let panel = NSOpenPanel()
+                panel.message = "Choose the \(tool.rawValue) command. Pipit will run it to check your sign-in."
+                panel.prompt = "Choose"
+                panel.showsHiddenFiles = true
+                panel.resolvesAliases = false
+                if panel.runModal() == .OK, let url = panel.url { paths.executable = url }
+            } reset: { paths.executable = nil }
+            location("Account folder", url: paths.folder, custom: paths.folder != nil) {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.showsHiddenFiles = true
+                panel.prompt = "Choose"
+                panel.message = "Choose the folder you use for \(tool.homeVariable)."
+                if panel.runModal() == .OK, let url = panel.url { paths.folder = url }
+            } reset: { paths.folder = nil }
+            Text("For a second account, choose its \(tool.homeVariable) folder.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .task(id: Check(paths: paths, attempt: attempt)) {
+            verified = nil
+            copied = false
+            checking = true
+            let client = Subscription(tool, executable: paths.executable, folder: paths.folder)
+            detected = client.installed ? client.executable : nil
+            do {
+                try await client.check()
+                guard !Task.isCancelled else { return }
+                errorText = nil
+                verified = tool
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorText = error.localizedDescription
+            }
+            checking = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if errorText != nil && !checking { attempt += 1 }
+        }
+    }
+
+    private func location(_ title: String, url: URL?, custom: Bool, choose: @escaping () -> Void,
+                          reset: @escaping () -> Void) -> some View {
+        LabeledContent(title) {
+            if let url {
+                Text(url.path).lineLimit(1).truncationMode(.middle).help(url.path).font(.caption)
+            } else { Text("Default").foregroundStyle(.secondary) }
+            Button("Choose…", action: choose)
+            if custom {
+                Button(action: reset) { Image(systemName: "arrow.uturn.backward.circle") }
+                    .buttonStyle(.borderless).accessibilityLabel("Reset \(title)").help("Use Default")
+            }
+        }
+    }
+}
+
+private struct AccountLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.foregroundStyle(Color.jade)
+            configuration.title
+        }
+    }
+}

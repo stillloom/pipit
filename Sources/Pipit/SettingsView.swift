@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var provider: Provider
     @State private var model: String
     @State private var key = ""
+    @State private var choices = [Provider: ToolPaths]()
+    @State private var verified: SubscriptionTool?
     @State private var saved = false
     @State private var keyRemoval = false
     @State private var localModels = [String]()
@@ -30,11 +32,19 @@ struct SettingsView: View {
             Form {
                 Section("Widget maker") {
                     Picker("Use", selection: $provider) {
-                        ForEach(Provider.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(Provider.allCases) { Text($0.label).tag($0) }
                     }
                     if provider == .builtIn {
                         Text("Clocks, dates, progress, moon phases and Mac stats work offline.")
                             .foregroundStyle(.secondary)
+                    } else if let tool = provider.tool {
+                        let selection = provider
+                        let paths = Binding(get: { choices[selection] ?? prefs.paths(selection) }, set: {
+                            verified = nil
+                            choices[selection] = $0
+                        })
+                        SubscriptionSettings(tool: tool, paths: paths, verified: $verified, model: $model)
+                            .id(tool)
                     } else {
                         HStack {
                             TextField("Model", text: $model, prompt: Text(provider.defaultModel))
@@ -83,10 +93,12 @@ struct SettingsView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") { save() }.keyboardShortcut(.defaultAction)
+                    .disabled(provider.tool != nil && verified != provider.tool)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         }
-        .frame(width: 474, height: 480)
+        .frame(width: 474, height: 514)
+        .tint(Color.jade)
         .onDisappear { work.pendingProvider = nil }
         .task(id: provider) {
             key = ""
@@ -136,7 +148,7 @@ struct SettingsView: View {
                 problem = "Enter an API key or choose Built-in."
                 return
             }
-            try work.preferences.save(provider: provider, model: model, key: key)
+            try work.preferences.save(provider: provider, model: model, key: key, paths: choices[provider] ?? work.preferences.paths(provider))
             dismiss()
         } catch { problem = error.localizedDescription }
     }

@@ -1,6 +1,6 @@
 # Pipit
 
-Pipit turns a sentence into a Mac menu bar widget. Try it live, then keep it running with [xbar](https://github.com/matryer/xbar) or [SwiftBar](https://github.com/swiftbar/SwiftBar).
+Pipit turns a sentence into a Mac menu bar widget. Start offline or [use your Claude or ChatGPT plan](#use-your-claude-or-chatgpt-plan). Try the widget live, then keep it running with [xbar](https://github.com/matryer/xbar) or [SwiftBar](https://github.com/swiftbar/SwiftBar).
 
 **[Download Pipit for Mac](https://github.com/stillloom/pipit/releases/latest/download/Pipit.dmg)** · macOS 14 or later · Apple silicon and Intel
 
@@ -30,7 +30,24 @@ To keep the widget running after you quit Pipit, install [xbar](https://github.c
 
 These work offline. Pick any of the [ten built-in widgets](Sources/PipitCore/Gallery) to edit its title, menu and refresh interval.
 
-For more flexible requests, open **Settings** and choose Claude or OpenAI with your own API key, or select a model running in [Ollama](https://ollama.com) on your Mac. Try **“Show the temperature in Lisbon, with wind speed in the menu.”** Pipit shows the feed address before you load it.
+## Use your Claude or ChatGPT plan
+
+Already signed in through Terminal? Click **Built-in** below your request and choose **Claude Code** or **Codex**. Once Pipit confirms your sign-in, click **Done**. You can make and revise widgets and custom scripts without an API key.
+
+Try **“Show the temperature in Lisbon, with wind speed in the menu.”** Pipit shows the feed address before you load it.
+
+For first-time setup, install one of these tools and sign in through Terminal.
+
+| Install | Run in Terminal | Sign in with |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/setup) | `claude auth login` | [Your Claude account](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) |
+| [Codex](https://developers.openai.com/codex/cli/) | `codex login` | [ChatGPT](https://developers.openai.com/codex/auth/) |
+
+Requests count toward your plan’s usage limits. Pipit checks your sign-in before each request and stops if the tool is using an API key.
+
+For a second account or a custom installation, open **Settings → Options**. You can choose the command, set a model or select the account folder you use for `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+
+For a local model, choose [Ollama](https://ollama.com) in **Settings**. For API billing, choose **Claude API** or **OpenAI API** and add your key.
 
 ## Custom scripts
 
@@ -49,7 +66,9 @@ Choose **File → Export Widget** to save a `.pipit` file. A friend can open it 
 ## Privacy
 
 - **Built-in** works on your Mac. A widget with a web feed contacts that address on each refresh.
-- **Claude, OpenAI and Ollama** receive your request and the widget or script you ask them to revise. Remove secrets before sending code. Pipit stores API keys in Keychain.
+- **Your chosen model** receives your request and the widget or script you ask it to revise. Remove secrets before sending code.
+- **Claude Code and Codex** handle sign-in on your Mac. Pipit runs the installed command in an empty temporary folder and passes your request through standard input. It never reads your login tokens.
+- **API keys** you enter in Pipit go into macOS Keychain.
 - **Standard widgets** use a fixed renderer. The model supplies data fields and labels. Installed widgets need no model connection.
 
 ## Build from source

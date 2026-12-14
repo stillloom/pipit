@@ -101,7 +101,7 @@ final class Workspace {
                     showSettings = true
                     return
                 }
-                let client = Generator(provider: provider, model: preferences.model(provider), key: key)
+                let client = preferences.generator(for: provider, key: key)
                 let result = try await client.make(wish, revising: current)
                 try Task.checkCancellation()
                 revise(result, wish: wish)

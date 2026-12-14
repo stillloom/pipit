@@ -144,14 +144,14 @@ struct ModelMenu: View {
                     if provider == .builtIn { work.preferences.provider = provider }
                     else { work.pendingProvider = provider; work.showSettings = true }
                 } label: {
-                    if work.preferences.provider == provider { Label(provider.rawValue, systemImage: "checkmark") }
-                    else { Text(provider.rawValue) }
+                    if work.preferences.provider == provider { Label(provider.label, systemImage: "checkmark") }
+                    else { Text(provider.label) }
                 }
             }
             Divider()
             Button("Model Settings…") { work.showSettings = true }
         } label: {
-            Text(work.preferences.provider.rawValue).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(work.preferences.provider.label).font(.system(size: 12)).foregroundStyle(.secondary)
         }.menuStyle(.borderlessButton).fixedSize().padding(.leading, 5)
             .help("Choose a Model")
     }
