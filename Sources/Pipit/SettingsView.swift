@@ -5,13 +5,14 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let work: Workspace
     @State private var provider: Provider
-    @State private var model: String
+    @State private var drafts = [Provider: String]()
     @State private var key = ""
     @State private var choices = [Provider: ToolPaths]()
     @State private var verified: SubscriptionTool?
     @State private var saved = false
     @State private var keyRemoval = false
-    @State private var localModels = [String]()
+    @State private var localModels = [ModelOption]()
+    @State private var codexModels = [ModelOption]()
     @State private var localHint: String?
     @State private var problem: String?
 
@@ -19,7 +20,23 @@ struct SettingsView: View {
         self.work = work
         let provider = work.pendingProvider ?? work.preferences.provider
         _provider = State(initialValue: provider)
-        _model = State(initialValue: work.preferences.model(provider))
+    }
+
+    private func model(for provider: Provider) -> String {
+        if let draft = drafts[provider] { return draft }
+        let prefs = work.preferences
+        if provider == .ollama && !prefs.hasSavedModel(provider) {
+            return localModels.first(where: { $0.id == provider.defaultModel })?.id ?? localModels.first?.id ?? ""
+        }
+        return prefs.model(provider)
+    }
+
+    private var discovered: [ModelOption] {
+        switch provider {
+        case .codex: codexModels
+        case .ollama: localModels
+        default: []
+        }
     }
 
     var body: some View {
@@ -34,6 +51,13 @@ struct SettingsView: View {
                     Picker("Use", selection: $provider) {
                         ForEach(Provider.allCases) { Text($0.label).tag($0) }
                     }
+                    if provider != .builtIn {
+                        let selected = provider
+                        ModelPicker(options: selected.modelOptions(discovered: discovered, including: model(for: selected)),
+                                    model: Binding(get: { model(for: selected) },
+                                                   set: { drafts[selected] = $0 }))
+                            .id(selected)
+                    }
                     if provider == .builtIn {
                         Text("Clocks, dates, progress, moon phases and Mac stats work offline.")
                             .foregroundStyle(.secondary)
@@ -43,17 +67,9 @@ struct SettingsView: View {
                             verified = nil
                             choices[selection] = $0
                         })
-                        SubscriptionSettings(tool: tool, paths: paths, verified: $verified, model: $model)
+                        SubscriptionSettings(tool: tool, paths: paths, verified: $verified, codexModels: $codexModels)
                             .id(tool)
                     } else {
-                        HStack {
-                            TextField("Model", text: $model, prompt: Text(provider.defaultModel))
-                            if provider == .ollama && !localModels.isEmpty {
-                                Menu("Installed") {
-                                    ForEach(localModels, id: \.self) { item in Button(item) { model = item } }
-                                }.fixedSize()
-                            }
-                        }
                         if provider.needsKey {
                             HStack {
                                 SecureField("API key", text: $key, prompt: Text(saved ? "Saved in Keychain" : "Paste a key"))
@@ -93,7 +109,8 @@ struct SettingsView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") { save() }.keyboardShortcut(.defaultAction)
-                    .disabled(provider.tool != nil && verified != provider.tool)
+                    .disabled((provider.tool != nil && verified != provider.tool) ||
+                              (provider == .ollama && model(for: provider).isEmpty))
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         }
@@ -104,7 +121,6 @@ struct SettingsView: View {
             key = ""
             problem = nil
             saved = false
-            model = prefs.model(provider)
             if provider.needsKey {
                 do { saved = try !Keyring.read(provider).isEmpty }
                 catch { problem = error.localizedDescription }
@@ -113,11 +129,10 @@ struct SettingsView: View {
                 do {
                     let items = try await Generator.localModels()
                     guard !Task.isCancelled else { return }
-                    localModels = items
-                    if let first = items.first, !items.contains(model), model == provider.defaultModel { model = first }
+                    localModels = items.filter { !$0.isEmpty }.map { ModelOption($0) }
                     localHint = items.isEmpty ? "Download a model in Ollama first." : "Pipit connects to Ollama on this Mac."
                 } catch {
-                    if !Task.isCancelled { localHint = "Start Ollama on this Mac and enter the name of an installed model." }
+                    if !Task.isCancelled { localHint = "Start Ollama on this Mac to see installed models." }
                 }
             }
         }
@@ -148,7 +163,8 @@ struct SettingsView: View {
                 problem = "Enter an API key or choose Built-in."
                 return
             }
-            try work.preferences.save(provider: provider, model: model, key: key, paths: choices[provider] ?? work.preferences.paths(provider))
+            try work.preferences.save(provider: provider, model: model(for: provider), key: key,
+                                      paths: choices[provider] ?? work.preferences.paths(provider), discovered: discovered)
             dismiss()
         } catch { problem = error.localizedDescription }
     }

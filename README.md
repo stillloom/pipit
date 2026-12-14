@@ -45,7 +45,9 @@ For first-time setup, install one of these tools and sign in through Terminal.
 
 Requests count toward your plan’s usage limits. Pipit checks your sign-in before each request and stops if the tool is using an API key.
 
-For a second account or a custom installation, open **Settings → Options**. You can choose the command, set a model or select the account folder you use for `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+Choose a model in **Settings → Model** or leave the choice to Claude Code or Codex. To switch while you work, click the model name beside your request. For a custom model ID, choose **Other…** in Settings.
+
+For a second account or a custom installation, open **Settings → Options**. You can choose the command or select the account folder you use for `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 
 If Pipit can’t find Node.js, run `node -p 'process.execPath'` in Terminal. Copy the path, click **Choose Node.js…** in Pipit, press **⇧⌘G** and paste it. Your existing sign-in still works.
 

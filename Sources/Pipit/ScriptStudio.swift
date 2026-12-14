@@ -32,8 +32,11 @@ struct ScriptStudio: View {
             HStack {
                 TextField("Describe a script or a change…", text: $wish, axis: .vertical)
                     .font(.system(size: 15, design: .serif)).lineLimit(1...3).textFieldStyle(.plain)
-                Button(prefs.provider == .builtIn ? "Choose Model…" : prefs.provider.label) { settings = true }
-                    .buttonStyle(.borderless)
+                if prefs.provider == .builtIn {
+                    Button("Choose Model…") { settings = true }.buttonStyle(.borderless)
+                } else {
+                    ModelMenu(work: work, openSettings: { settings = true }).disabled(task != nil)
+                }
                 if let task {
                     WaitingBird()
                     Button("Stop") { task.cancel(); self.task = nil }

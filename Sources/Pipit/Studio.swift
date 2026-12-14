@@ -136,23 +136,54 @@ private struct NewWidget: View {
 
 struct ModelMenu: View {
     @Bindable var work: Workspace
-    var body: some View {
-        Menu {
-            ForEach(Provider.allCases) { provider in
-                Button {
-                    work.problem = nil
-                    if provider == .builtIn { work.preferences.provider = provider }
-                    else { work.pendingProvider = provider; work.showSettings = true }
-                } label: {
-                    if work.preferences.provider == provider { Label(provider.label, systemImage: "checkmark") }
-                    else { Text(provider.label) }
-                }
+    var openSettings: (() -> Void)?
+
+    private func settings(_ provider: Provider? = nil) {
+        work.pendingProvider = provider
+        if let openSettings { openSettings() }
+        else { work.showSettings = true }
+    }
+
+    private var providers: some View {
+        ForEach(Provider.allCases) { provider in
+            Button {
+                work.problem = nil
+                if provider == .builtIn { work.preferences.provider = provider }
+                else { settings(provider) }
+            } label: {
+                if work.preferences.provider == provider { Label(provider.label, systemImage: "checkmark") }
+                else { Text(provider.label) }
             }
-            Divider()
-            Button("Model Settings…") { work.showSettings = true }
+        }
+    }
+
+    var body: some View {
+        let prefs = work.preferences
+        let provider = prefs.provider
+        let options = prefs.options(for: provider)
+        let selected = prefs.model(provider)
+        let title = options.first { $0.id == selected }?.title ?? selected
+        let label = selected.isEmpty ? provider.label : "\(provider.label) · \(title)"
+        Menu {
+            if provider == .builtIn {
+                providers
+                Divider()
+            } else {
+                Picker("Model", selection: Binding(get: { prefs.model(provider) }, set: {
+                    prefs.selectModel($0, for: provider)
+                    work.problem = nil
+                })) {
+                    ForEach(options) { option in Text(verbatim: option.title).tag(option.id) }
+                }.pickerStyle(.inline)
+                Divider()
+                Menu("Switch Provider") { providers }
+            }
+            Button("Model Settings…") { settings() }
         } label: {
-            Text(work.preferences.provider.label).font(.system(size: 12)).foregroundStyle(.secondary)
-        }.menuStyle(.borderlessButton).fixedSize().padding(.leading, 5)
+            Text(verbatim: label).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                .truncationMode(.tail)
+        }.menuStyle(.borderlessButton).frame(maxWidth: 194).fixedSize().padding(.leading, 5)
+            .disabled(work.generating)
             .help("Choose a Model")
     }
 }

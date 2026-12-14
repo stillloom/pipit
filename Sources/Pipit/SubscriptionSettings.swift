@@ -11,7 +11,7 @@ struct SubscriptionSettings: View {
     let tool: SubscriptionTool
     @Binding var paths: ToolPaths
     @Binding var verified: SubscriptionTool?
-    @Binding var model: String
+    @Binding var codexModels: [ModelOption]
     @State private var advanced = false
     @State private var checking = true
     @State private var errorText: String?
@@ -61,7 +61,6 @@ struct SubscriptionSettings: View {
         .padding(.vertical, 2)
 
         DisclosureGroup("Options", isExpanded: $advanced) {
-            TextField("Model", text: $model, prompt: Text("\(tool.title) default"))
             location("Command", url: detected, custom: paths.executable != nil) {
                 let panel = NSOpenPanel()
                 panel.message = "Choose the \(tool.rawValue) command. Pipit will run it to check your sign-in."
@@ -91,6 +90,7 @@ struct SubscriptionSettings: View {
         }
         .task(id: Check(paths: paths, attempt: attempt)) {
             verified = nil
+            if tool == .codex { codexModels = [] }
             copied = false
             checking = true
             let client = Subscription(tool, executable: paths.executable, folder: paths.folder, node: paths.node)
@@ -108,6 +108,8 @@ struct SubscriptionSettings: View {
                 issue = error as? SubscriptionIssue
             }
             checking = false
+            if tool == .codex, verified == .codex, let models = try? await client.codexModels(),
+               !Task.isCancelled { codexModels = models }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if errorText != nil && !checking { attempt += 1 }

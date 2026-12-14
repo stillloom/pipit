@@ -53,6 +53,9 @@ final class Preferences {
     var swiftBarFolder: URL? { didSet { defaults.set(swiftBarFolder?.path, forKey: "swiftBarFolder") } }
     var sharedFolder: URL? { didSet { defaults.set(sharedFolder?.path, forKey: "sharedFolder") } }
     private var models: [String: String] { didSet { defaults.set(models, forKey: "models") } }
+    private var catalogs: [String: [ModelOption]] {
+        didSet { defaults.set(try? JSONEncoder().encode(catalogs), forKey: "modelChoices") }
+    }
     let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -60,12 +63,26 @@ final class Preferences {
         provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .builtIn
         host = PluginHost(rawValue: defaults.string(forKey: "host") ?? "") ?? (PluginHost.swiftBar.appURL != nil ? .swiftBar : .xbar)
         models = defaults.dictionary(forKey: "models") as? [String: String] ?? [:]
+        // Keep the prompt menu available without starting a CLI at launch.
+        catalogs = defaults.data(forKey: "modelChoices").flatMap {
+            try? JSONDecoder().decode([String: [ModelOption]].self, from: $0)
+        } ?? [:]
         swiftBarFolder = defaults.string(forKey: "swiftBarFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
         sharedFolder = defaults.string(forKey: "sharedFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
     func model(_ provider: Provider) -> String {
         models[provider.id] ?? provider.defaultModel
+    }
+
+    func hasSavedModel(_ provider: Provider) -> Bool { models[provider.id] != nil }
+
+    func selectModel(_ id: String, for provider: Provider) {
+        models[provider.id] = id
+    }
+
+    func options(for provider: Provider) -> [ModelOption] {
+        provider.modelOptions(discovered: catalogs[provider.id] ?? [], including: model(provider))
     }
 
     func paths(_ provider: Provider) -> ToolPaths {
@@ -83,7 +100,7 @@ final class Preferences {
                          executable: paths.executable, folder: paths.folder, node: paths.node)
     }
 
-    func save(provider: Provider, model: String, key: String, paths: ToolPaths) throws {
+    func save(provider: Provider, model: String, key: String, paths: ToolPaths, discovered: [ModelOption]) throws {
         if provider.tool != nil {
             defaults.set(paths.executable?.path, forKey: "executable." + provider.id)
             defaults.set(paths.folder?.path, forKey: "accountFolder." + provider.id)
@@ -93,6 +110,7 @@ final class Preferences {
         if !trimmed.isEmpty { try Keyring.save(trimmed, for: provider) }
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         models[provider.id] = name.isEmpty ? provider.defaultModel : name
+        catalogs[provider.id] = discovered.isEmpty ? nil : discovered
         self.provider = provider
     }
 

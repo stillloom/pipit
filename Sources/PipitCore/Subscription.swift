@@ -131,6 +131,19 @@ public struct Subscription: Sendable {
         }
     }
 
+    // Run after the sign-in check. Catalog failures must not block generation.
+    public func codexModels() async throws -> [ModelOption] {
+        guard tool == .codex else { return [] }
+        let result = try await CLIProcess().run(executable: resolved(), arguments: ["debug", "models"],
+                                                environment: environment(), timeout: 8)
+        guard result.status == 0 else { return [] }
+        return try ModelOption.codexCatalog(result.stdout)
+    }
+
+    static func validModel(_ name: String) -> Bool {
+        name.range(of: #"^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,119}\z"#, options: .regularExpression) != nil
+    }
+
     func arguments(model: String) throws -> [String] {
         var args: [String]
         switch tool {
@@ -145,7 +158,7 @@ public struct Subscription: Sendable {
             }
         }
         if !model.isEmpty {
-            guard model.range(of: #"^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,119}$"#, options: .regularExpression) != nil else {
+            guard Self.validModel(model) else {
                 throw Problem("Enter a model name or leave the field blank for the default.")
             }
             args += ["--model", model]
