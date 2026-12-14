@@ -7,6 +7,10 @@ struct WidgetMenu: View {
     var body: some View {
         Menu {
             Button("Edit Widget…") { work.showEditor = true }
+            if work.live == nil {
+                Button(work.trying ? "End Preview" : "Try in Menu Bar") { work.toggleTrial() }
+                    .disabled(work.output == nil).keyboardShortcut("t")
+            }
             Button("Show Script") { work.showSource = true }
             if let viewing = work.viewing {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([viewing.url]) }
@@ -31,16 +35,26 @@ struct InstallControl: View {
     @Bindable var work: Workspace
     let widget: PipitCore.Widget
 
+    private var title: String {
+        if let item = work.viewing { return "Update in \(item.host.rawValue)" }
+        if let host = work.externalHost { return "Add to \(host.rawValue)" + (host.appURL == nil ? "…" : "") }
+        if let pin = work.pin, pin.enabled { return "Update Widget" }
+        return "Add to Menu Bar"
+    }
+
     var body: some View {
-        let host = work.preferences.host
-        if let item = work.viewing, item.widget == widget {
+        if let pin = work.pin, pin.enabled, pin.widget == widget {
+            Menu("In Menu Bar") {
+                Button("Refresh") { work.live?.refresh() }
+                Button("Turn Off") { work.toggle(pin) }
+            }.fixedSize()
+        } else if let item = work.viewing, item.widget == widget {
             Menu("Added to \(item.host.rawValue)") {
                 if let url = item.host.appURL { Button("Open \(item.host.rawValue)") { NSWorkspace.shared.open(url) } }
                 Button("Show Script in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
                 Button("Remove from Menu Bar…") { work.confirmRemoval = true }
             }.fixedSize()
         } else {
-            let title = work.viewing.map { "Update in \($0.host.rawValue)" } ?? (host.appURL == nil ? "Add to Menu Bar…" : "Add to \(host.rawValue)")
             Button(title) { work.install() }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 .disabled(work.generating || work.output == nil)
@@ -53,19 +67,20 @@ struct GetHost: View {
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Widgets run in SwiftBar or xbar").font(.headline)
-            Text("Both are free. Choose one to keep your widget running after Pipit closes.").fixedSize(horizontal: false, vertical: true)
+            let host = work.externalHost ?? .xbar
+            Text("\(host.rawValue) isn’t installed").font(.headline)
+            Text("You can run this widget in Pipit or download \(host.rawValue).")
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save Script…") { dismiss(); work.export(plugin: true) }
+                Button("Download \(host.rawValue)") { NSWorkspace.shared.open(host.site); dismiss() }
                 Spacer()
-                ForEach(PluginHost.allCases) { host in
-                    Button("Get \(host.rawValue)") {
-                        work.preferences.host = host
-                        NSWorkspace.shared.open(host.site)
-                        dismiss()
-                    }
-                }
+                Button("Use Pipit") {
+                    work.preferences.externalHost = nil
+                    work.viewing = nil
+                    dismiss()
+                    work.install()
+                }.keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width: 452)
     }

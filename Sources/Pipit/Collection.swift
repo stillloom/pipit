@@ -103,11 +103,16 @@ struct Library: View {
     let query: String
 
     var body: some View {
+        let native = work.menuBar.pins.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        let running = native.filter(\.enabled)
+        let paused = native.filter { !$0.enabled }
         let active = work.installed.filter { matches($0.widget) }
-        let off = work.saved.filter { widget in matches(widget) && !work.installed.contains(where: { $0.widget == widget }) }
+        let off = work.saved.filter { widget in
+            matches(widget) && !work.installed.contains(where: { $0.widget == widget }) && !native.contains(where: { $0.widget == widget })
+        }
         VStack {
-            if let problem = work.problem { Note(text: problem).padding(12) }
-            if active.isEmpty && off.isEmpty {
+            if let problem = work.menuBar.loadError ?? work.problem { Note(text: problem).padding(12) }
+            if active.isEmpty && off.isEmpty && native.isEmpty {
                 VStack(spacing: 12) {
                     PipitMark().frame(width: 48, height: 48).foregroundStyle(.secondary)
                     if !query.isEmpty { Text("No widgets match “\(query)”.") }
@@ -122,15 +127,17 @@ struct Library: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    if !active.isEmpty {
+                    if !active.isEmpty || !running.isEmpty {
                         Section("In the menu bar") {
+                            ForEach(running) { pin in PinRow(work: work, pin: pin) }
                             ForEach(active) { record in
                                 LibraryRow(work: work, widget: record.widget, record: record)
                             }
                         }
                     }
-                    if !off.isEmpty {
+                    if !off.isEmpty || !paused.isEmpty {
                         Section("Off") {
+                            ForEach(paused) { pin in PinRow(work: work, pin: pin) }
                             ForEach(off.indices, id: \.self) { index in
                                 LibraryRow(work: work, widget: off[index], record: nil)
                             }
@@ -142,6 +149,47 @@ struct Library: View {
     }
 
     private func matches(_ widget: PipitCore.Widget) -> Bool { query.isEmpty || widget.name.localizedCaseInsensitiveContains(query) }
+}
+
+private struct PinRow: View {
+    let work: Workspace
+    let pin: Pin
+    @State private var confirm = false
+
+    var body: some View {
+        let live = work.menuBar.running[pin.id]
+        HStack(spacing: 12) {
+            Button { work.open(pin) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: pin.name).fontWeight(.medium).lineLimit(1)
+                        Text("Every \(pin.interval.label)" + (pin.script == nil ? "" : " · Custom script"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let title = live?.menu?.title { Chip(text: title).frame(maxWidth: 220, alignment: .trailing) }
+                    else if live?.problem != nil { Text("Couldn’t refresh").foregroundStyle(.secondary) }
+                }.frame(height: 52).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if pin.needsReview {
+                Button("Review") { work.open(pin) }.help("This widget changed outside Pipit.")
+            } else {
+                Toggle("Show in Menu Bar", isOn: Binding(get: { pin.enabled }, set: { _ in work.toggle(pin) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.mini).accessibilityLabel("\(pin.name) in menu bar")
+            }
+        }
+        .contextMenu {
+            Button("Open") { work.open(pin) }
+            if let live { Button("Refresh") { live.refresh() } }
+            Button("Delete…", role: .destructive) { confirm = true }
+        }
+        .confirmationDialog("Delete \(pin.name) from My Widgets?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                do { try work.menuBar.remove(pin.id) }
+                catch { work.problem = error.localizedDescription }
+            }
+        }
+    }
 }
 
 private struct LibraryRow: View {

@@ -62,7 +62,7 @@ final class CLIProcess: @unchecked Sendable {
         lock.lock()
         if stopped { lock.unlock(); throw CancellationError() }
         do { try process.run() }
-        catch { lock.unlock(); throw Problem("Couldn’t start \(executable.lastPathComponent). Check its location in Settings.") }
+        catch { lock.unlock(); throw Problem("Couldn’t start \(executable.lastPathComponent). Check the command and its interpreter.") }
         lock.unlock()
         let timer = DispatchWorkItem { [weak self] in self?.stop() }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
@@ -86,8 +86,8 @@ final class CLIProcess: @unchecked Sendable {
         lock.lock()
         let timedOut = stopped
         lock.unlock()
-        if timedOut { throw Problem("The command took too long. Try again or check your sign-in in Terminal.") }
-        guard !out.truncated else { throw Problem("The response was too long. Try a shorter request.") }
+        if timedOut { throw Problem("The command took longer than \(Int(timeout)) seconds.") }
+        guard !out.truncated else { throw Problem("The command printed too much text.") }
         return Result(status: process.terminationStatus, stdout: out.bytes, stderr: err.bytes)
     }
 

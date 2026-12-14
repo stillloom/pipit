@@ -6,6 +6,15 @@ import UniformTypeIdentifiers
 @Observable @MainActor
 final class Workspace {
     let preferences: Preferences
+    let menuBar: MenuBar
+    var nativeID: UUID?
+    var scriptID: UUID?
+    var pin: Pin? { menuBar.pin(nativeID) }
+    var live: LiveWidget? {
+        guard let pin, pin.widget == draft else { return nil }
+        return menuBar.running[pin.id]
+    }
+    var externalHost: PluginHost? { nativeID == nil ? viewing?.host ?? preferences.externalHost : nil }
     let gallery = Files.builtins
     private(set) var shared = [Widget]()
     private(set) var installed = [Installation]()
@@ -26,7 +35,11 @@ final class Workspace {
     @ObservationIgnored var timer: Task<Void, Never>?
     var focusID = 0
     var draft: Widget?
-    var output: Output?
+    private var preview: Output?
+    var output: Output? {
+        if let live { return live.output }
+        return preview
+    }
     var viewing: Installation?
     var loading = false
     var generating = false
@@ -44,8 +57,9 @@ final class Workspace {
     @ObservationIgnored private var rendering: Task<Void, Never>?
     @ObservationIgnored private var scan: Task<Void, Never>?
 
-    init(preferences: Preferences) {
+    init(preferences: Preferences, menuBar: MenuBar) {
         self.preferences = preferences
+        self.menuBar = menuBar
         if let bytes = preferences.defaults.data(forKey: "widgets"),
            let items = try? JSONDecoder().decode([Widget].self, from: bytes) {
             saved = items.compactMap { try? $0.validated() }
@@ -72,7 +86,8 @@ final class Workspace {
         focusID += 1
         rendering?.cancel()
         draft = nil
-        output = nil
+        preview = nil
+        nativeID = nil
         viewing = nil
         message = nil
         problem = nil
@@ -111,15 +126,20 @@ final class Workspace {
         }
     }
 
-    func display(_ widget: Widget, installation: Installation? = nil) {
+    func display(_ widget: Widget, installation: Installation? = nil, nativeID: UUID? = nil) {
         reset()
         draft = widget
         viewing = installation
-        if widget.source == nil { render() }
+        self.nativeID = nativeID
+        if self.nativeID == nil && externalHost == nil {
+            self.nativeID = menuBar.pins.first { $0.widget == widget }?.id
+        }
+        if live == nil && widget.source == nil { render() }
     }
 
     func render(allowNetwork: Bool = false) {
         guard let draft else { return }
+        if let live { live.refresh(); return }
         rendering?.cancel()
         loading = true
         problem = nil
@@ -129,7 +149,7 @@ final class Workspace {
             do {
                 let result = try await Plugin.preview(draft, allowNetwork: allowNetwork)
                 try Task.checkCancellation()
-                output = result
+                preview = result
                 lastRun = Date()
                 if trying { trial.show(result, url: draft.link) }
                 timer = Task { [weak self] in
@@ -201,7 +221,22 @@ final class Workspace {
 
     func install() {
         guard let draft else { return }
-        let host = viewing?.host ?? preferences.host
+        guard let host = externalHost else {
+            do {
+                let item = Pin(.widget(draft), id: nativeID ?? UUID())
+                try menuBar.save(item, preview: output)
+                endTrial()
+                timer?.cancel()
+                rendering?.cancel()
+                loading = false
+                saved.removeAll { $0 == draft }
+                nativeID = item.id
+                preview = nil
+                problem = nil
+                message = nil
+            } catch { problem = error.localizedDescription }
+            return
+        }
         if host.appURL == nil { showHost = true; return }
         if preferences.folder(for: host) == nil && !preferences.chooseFolder(shared: false) { return }
         guard let folder = preferences.folder(for: host) else { return }

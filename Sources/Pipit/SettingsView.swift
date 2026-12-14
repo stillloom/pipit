@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let work: Workspace
     @State private var provider: Provider
+    @State private var externalHost: PluginHost?
     @State private var drafts = [Provider: String]()
     @State private var key = ""
     @State private var choices = [Provider: ToolPaths]()
@@ -20,6 +21,7 @@ struct SettingsView: View {
         self.work = work
         let provider = work.pendingProvider ?? work.preferences.provider
         _provider = State(initialValue: provider)
+        _externalHost = State(initialValue: work.preferences.externalHost)
     }
 
     private func model(for provider: Provider) -> String {
@@ -86,14 +88,16 @@ struct SettingsView: View {
                     }
                 }
                 Section("Menu bar") {
-                    Picker("Add widgets to", selection: $prefs.host) {
-                        ForEach(PluginHost.allCases) { Text($0.rawValue).tag($0) }
+                    Picker("Run new widgets in", selection: $externalHost) {
+                        Text("Pipit").tag(nil as PluginHost?)
+                        ForEach(PluginHost.allCases) { Text($0.rawValue).tag(Optional($0)) }
                     }
-                    if prefs.host == .swiftBar {
-                        folder("Plugin folder", url: prefs.swiftBarFolder, shared: false)
-                    }
-                    if prefs.host.appURL == nil {
-                        Link("Download \(prefs.host.rawValue) ↗", destination: prefs.host.site)
+                    if let host = externalHost {
+                        if host == .swiftBar { folder("Plugin folder", url: prefs.swiftBarFolder, shared: false) }
+                        if host.appURL == nil { Link("Download \(host.rawValue) ↗", destination: host.site) }
+                    } else {
+                        Text("Widgets stay in the menu bar when you close the window. Quit Pipit to pause them.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Section("Gallery") {
@@ -165,6 +169,7 @@ struct SettingsView: View {
             }
             try work.preferences.save(provider: provider, model: model(for: provider), key: key,
                                       paths: choices[provider] ?? work.preferences.paths(provider), discovered: discovered)
+            work.preferences.externalHost = externalHost
             dismiss()
         } catch { problem = error.localizedDescription }
     }

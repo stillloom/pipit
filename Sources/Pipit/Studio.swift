@@ -34,8 +34,7 @@ struct Studio: View {
                     if work.generating {
                         Button("Stop") { work.stop() }.keyboardShortcut(.cancelAction)
                     } else if let draft = work.draft {
-                        Button(work.trying ? "End Preview" : "Try in Menu Bar") { work.toggleTrial() }
-                            .disabled(work.output == nil).keyboardShortcut("t")
+                        if work.trying { Button("End Preview") { work.endTrial() } }
                         InstallControl(work: work, widget: draft)
                         WidgetMenu(work: work)
                         Button { work.inspecting.toggle() } label: { Image(systemName: "sidebar.right") }
@@ -196,7 +195,7 @@ private struct Capabilities: View {
             Text("Clocks, countdowns, dates, progress, moon phases, battery, disk space and uptime.")
             Text("With a model").fontWeight(.medium)
             Text("Combine fields, add links or read a public JSON feed for weather, prices or other updates.")
-            Text("For other data sources, submenus or custom actions, choose Custom Script.").foregroundStyle(.secondary)
+            Text("For other data sources, colors or submenus, choose Custom Script.").foregroundStyle(.secondary)
         }.fixedSize(horizontal: false, vertical: true).padding(16).frame(width: 300)
     }
 }

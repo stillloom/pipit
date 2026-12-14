@@ -49,7 +49,7 @@ enum Keyring {
 @MainActor @Observable
 final class Preferences {
     var provider: Provider { didSet { defaults.set(provider.rawValue, forKey: "provider") } }
-    var host: PluginHost { didSet { defaults.set(host.rawValue, forKey: "host") } }
+    var externalHost: PluginHost? { didSet { defaults.set(externalHost?.rawValue, forKey: "externalHost") } }
     var swiftBarFolder: URL? { didSet { defaults.set(swiftBarFolder?.path, forKey: "swiftBarFolder") } }
     var sharedFolder: URL? { didSet { defaults.set(sharedFolder?.path, forKey: "sharedFolder") } }
     private var models: [String: String] { didSet { defaults.set(models, forKey: "models") } }
@@ -61,7 +61,7 @@ final class Preferences {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         provider = Provider(rawValue: defaults.string(forKey: "provider") ?? "") ?? .builtIn
-        host = PluginHost(rawValue: defaults.string(forKey: "host") ?? "") ?? (PluginHost.swiftBar.appURL != nil ? .swiftBar : .xbar)
+        externalHost = defaults.string(forKey: "externalHost").flatMap(PluginHost.init(rawValue:))
         models = defaults.dictionary(forKey: "models") as? [String: String] ?? [:]
         // Keep the prompt menu available without starting a CLI at launch.
         catalogs = defaults.data(forKey: "modelChoices").flatMap {

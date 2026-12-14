@@ -13,11 +13,11 @@ struct Detail: View {
                 ZStack {
                     if let output = work.output {
                         MenuPreview(output: output, link: work.draft?.link, refresh: { work.render(allowNetwork: true) })
-                    } else if let widget = work.draft, !work.loading && !work.generating {
+                    } else if let widget = work.draft, !busy && !work.generating {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(widget.source == nil ? "Preview unavailable" : "Check the data source").font(.headline)
+                            Text(work.live != nil ? "Couldn’t refresh" : widget.source == nil ? "Preview unavailable" : "Check the data source").font(.headline)
                             if let url = widget.source { Text(verbatim: url).textSelection(.enabled).foregroundStyle(.secondary) }
-                            Button(widget.source == nil ? "Try Again" : "Load Preview") { work.render(allowNetwork: true) }
+                            Button(widget.source == nil || work.live != nil ? "Try Again" : "Load Preview") { work.render(allowNetwork: true) }
                         }.padding(20).background(.background, in: RoundedRectangle(cornerRadius: 12))
                             .frame(maxWidth: 320).padding(12)
                     } else {
@@ -31,12 +31,12 @@ struct Detail: View {
                         .accessibilityLabel("Switch preview appearance")
                     Button { work.render(allowNetwork: true) } label: { Image(systemName: "arrow.clockwise").frame(width: 24, height: 24) }
                         .keyboardShortcut("r").help("Run Again").accessibilityLabel("Run again")
-                        .disabled(work.draft == nil || work.loading)
+                        .disabled(work.draft == nil || busy)
                     Spacer()
                     if work.generating && work.output != nil { WaitingBird() }
                     status.font(.caption).foregroundStyle(.secondary).monospacedDigit().multilineTextAlignment(.trailing)
                 }.buttonStyle(.borderless).frame(minHeight: 24)
-                if let problem = work.problem { Note(text: problem).frame(maxWidth: .infinity, alignment: .leading) }
+                if let problem = work.problem ?? work.live?.problem { Note(text: problem).frame(maxWidth: .infinity, alignment: .leading) }
                 if work.draft != nil {
                     HStack(spacing: 6) {
                         TextField("Describe a change", text: $work.prompt)
@@ -58,15 +58,20 @@ struct Detail: View {
             }
         }
         .onChange(of: work.focusID, initial: true) { focused = work.draft != nil }
+        .onChange(of: work.live?.pin.id) { old, current in
+            if old != nil && current == nil && work.draft?.source == nil && !work.loading { work.render() }
+        }
     }
+
+    private var busy: Bool { work.loading || work.live?.refreshing == true }
 
     @ViewBuilder private var status: some View {
         if work.generating {
             Text(work.preferences.provider == .builtIn ? "Making widget…" : "Asking \(work.preferences.provider.label)…")
-        } else if work.loading { Text("Running…") }
+        } else if busy { Text("Running…") }
         else if work.trying { Text("Live in your menu bar while the editor is open.") }
         else if let message = work.message { Text(message) }
-        else if let date = work.lastRun, work.problem == nil {
+        else if let date = work.live?.updated ?? work.lastRun, work.problem == nil && work.live?.problem == nil {
             TimelineView(.periodic(from: .now, by: 30)) { tick in
                 let age = Int(tick.date.timeIntervalSince(date)) / 60
                 Text(age < 1 ? "Updated just now" : "Updated \(age) min ago")
@@ -115,7 +120,7 @@ private struct Inspector: View {
                 if widget.link != nil || widget.source != nil { Addresses(widget: widget) }
                 Button("Show Script") { work.showSource = true }.buttonStyle(.plain).foregroundStyle(Color.jade)
             }
-            if work.viewing == nil && !work.saved.contains(widget) {
+            if work.viewing == nil && work.nativeID == nil && !work.saved.contains(widget) {
                 Button("Save to My Widgets") { work.keep(widget) }
             }
             if !work.history.isEmpty { Button("Undo Last Change") { work.undoRevision() } }

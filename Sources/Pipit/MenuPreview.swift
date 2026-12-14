@@ -2,9 +2,17 @@ import SwiftUI
 import PipitCore
 
 struct MenuPreview: View {
-    let output: Output
-    let link: String?
+    let output: WidgetMenuContent
     let refresh: () -> Void
+
+    init(output: Output, link: String?, refresh: @escaping () -> Void) {
+        self.init(menu: WidgetMenuContent(output: output, link: link), refresh: refresh)
+    }
+
+    init(menu: WidgetMenuContent, refresh: @escaping () -> Void) {
+        self.output = menu
+        self.refresh = refresh
+    }
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @State private var expanded = true
     @Environment(\.colorScheme) private var scheme
@@ -18,7 +26,7 @@ struct MenuPreview: View {
             let neighborWidth: CGFloat = crowded ? 126 : 180
             let font = NSFont.menuBarFont(ofSize: 0)
             let labelWidth = min(max(90, width - neighborWidth - 30), ceil((output.title as NSString).size(withAttributes: [.font:font]).width) + 22)
-            let maxRow = output.rows.map { ($0 as NSString).size(withAttributes: [.font:NSFont.menuFont(ofSize: 0)]).width }.max() ?? 0
+            let maxRow = output.rows.map { ($0.text as NSString).size(withAttributes: [.font:NSFont.menuFont(ofSize: 0)]).width }.max() ?? 0
             let panelWidth = min(320, max(200, ceil(maxRow) + 36))
             let leading = max(12, min(width - neighborWidth - labelWidth, width - 12 - panelWidth))
             ZStack(alignment: .topLeading) {
@@ -31,7 +39,7 @@ struct MenuPreview: View {
                         Text(verbatim: output.title)
                             .lineLimit(1).font(Font(font)).monospacedDigit()
                             .frame(width: labelWidth, height: strip-4)
-                            .foregroundStyle(scheme.ink)
+                            .foregroundStyle(output.color.flatMap(NSColor.widgetColor).map(Color.init(nsColor:)) ?? scheme.ink)
                             .background(.white.opacity(expanded ? (scheme == .dark ? 0.14 : 0.48) : 0), in: RoundedRectangle(cornerRadius: 5))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).help(expanded ? "Close the menu" : "Show the menu")
@@ -58,23 +66,29 @@ struct MenuPreview: View {
     }
 
     private func menu(maxHeight: CGFloat, width: CGFloat) -> some View {
-        let count = output.rows.count
-        let height = min(CGFloat(count * 24) + (count > 1 ? 9 : 0) + 10, maxHeight)
+        let height = min(output.rows.reduce(CGFloat(10)) { $0 + ($1.isSeparator ? 9 : 24) }, maxHeight)
         return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(output.rows.indices, id: \.self) { i in
                     let row = output.rows[i]
-                    if i == count - 1 {
-                        if i != 0 {
-                            Divider().padding(.horizontal, 7).frame(height: 9)
+                    if row.isSeparator {
+                        Divider().padding(.horizontal, 7).frame(height: 9)
+                    } else if !row.children.isEmpty {
+                        Menu { NestedRows(rows: row.children, refresh: refresh) } label: {
+                            Text(verbatim: row.text).lineLimit(1)
                         }
-                        PreviewAction(text: row, action: refresh)
-                    } else if i == count - 2, let link, let url = URL(string: link) {
-                        PreviewAction(text: row) { NSWorkspace.shared.open(url) }.help(link)
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(row.shade ?? .primary)
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                        .overlay(alignment: .trailing) {
+                            Image(systemName: "chevron.right").font(.caption).allowsHitTesting(false)
+                        }
+                        .padding(.horizontal, 10)
+                    } else if row.refresh || row.link != nil {
+                        PreviewAction(row: row) { row.activate(refresh) }.help(row.link?.absoluteString ?? row.text)
                     } else {
-                        Text(verbatim: row).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 10)
+                        Text(verbatim: row.text).foregroundStyle(row.shade ?? .secondary).lineLimit(1).padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                            .help(row)
+                            .help(row.text)
                     }
                 }
             }.padding(5)
@@ -91,16 +105,42 @@ struct MenuPreview: View {
     }
 }
 
+private extension WidgetMenuContent.Row {
+    var shade: Color? { color.flatMap(NSColor.widgetColor).map(Color.init(nsColor:)) }
+
+    @MainActor func activate(_ refreshAction: () -> Void) {
+        if let link { NSWorkspace.shared.open(link) }
+        if refresh { refreshAction() }
+    }
+}
+
+private struct NestedRows: View {
+    let rows: [WidgetMenuContent.Row]
+    let refresh: () -> Void
+
+    var body: some View {
+        ForEach(rows.indices, id: \.self) { index in
+            let row = rows[index]
+            if row.isSeparator { Divider() }
+            else if !row.children.isEmpty {
+                Menu(row.text) { NestedRows(rows: row.children, refresh: refresh) }
+            } else if row.refresh || row.link != nil {
+                Button(row.text) { row.activate(refresh) }
+            } else { Text(verbatim: row.text) }
+        }
+    }
+}
+
 private struct PreviewAction: View {
-    let text: String
+    let row: WidgetMenuContent.Row
     let action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Text(verbatim: text).lineLimit(1).padding(.horizontal, 10)
+            Text(verbatim: row.text).lineLimit(1).padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                 .contentShape(Rectangle())
-                .foregroundStyle(hover ? Color.white : Color.primary)
+                .foregroundStyle(hover ? Color.white : (row.shade ?? .primary))
                 .background(hover ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(.plain).onHover { hover = $0 }
     }

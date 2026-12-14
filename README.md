@@ -1,6 +1,6 @@
 # Pipit
 
-Pipit turns a sentence into a Mac menu bar widget. Start offline or [use your Claude or ChatGPT plan](#use-your-claude-or-chatgpt-plan). Try the widget live, then keep it running with [xbar](https://github.com/matryer/xbar) or [SwiftBar](https://github.com/swiftbar/SwiftBar).
+Describe a widget and Pipit puts it in your Mac’s menu bar. Make a clock or a countdown offline, [use your Claude or ChatGPT plan](#use-your-claude-or-chatgpt-plan) or [write a custom script](#custom-scripts).
 
 **[Download Pipit for Mac](https://github.com/stillloom/pipit/releases/latest/download/Pipit.dmg)** · macOS 14 or later · Apple silicon and Intel
 
@@ -13,11 +13,9 @@ Pipit turns a sentence into a Mac menu bar widget. Start offline or [use your Cl
 
 1. Open the disk image and drag Pipit to Applications.
 2. Open Pipit, type **Time in Tokyo and London** and click **Make**.
-3. Choose **Try in Menu Bar**. Click the clocks to see the date and your local time.
+3. Click **Add to Menu Bar**. Click the clocks at the top of your screen to see the date and your local time.
 
-That preview lasts until you leave the editor. No account, API key or other app required.
-
-To keep the widget running after you quit Pipit, install [xbar](https://github.com/matryer/xbar/releases) or [SwiftBar](https://github.com/swiftbar/SwiftBar/releases). Choose **Add to xbar** or **Add to SwiftBar** in Pipit. For SwiftBar, select the same plugin folder in both apps.
+You can close the window. Pipit keeps your widgets running until you quit and brings them back when you reopen it. In **My Widgets**, click a widget to edit it or use the switch to turn it off.
 
 ## Other widgets to try
 
@@ -55,11 +53,17 @@ For a local model, choose [Ollama](https://ollama.com) in **Settings**. For API 
 
 ## Custom scripts
 
-Choose **File → Custom Script** and open **Office Hours Example**. The menu bar shows how many of four offices are open. Click it to see local times, with closed offices grouped under *After hours*.
+Choose **File → Custom Script**. Describe what you want, open a saved script or try **Office Hours Example**. The example counts how many of four offices are open. Click the count to see local times, with closed offices grouped under *After hours*.
 
-Change the cities by hand, ask a model to revise the script or start with your own code. Custom scripts can combine several feeds, call local tools and build nested menus. See the [xbar plugin guide](https://github.com/matryer/xbar-plugins/blob/main/CONTRIBUTING.md) and [SwiftBar plugin API](https://github.com/swiftbar/SwiftBar#plugin-api).
+**Read the code before you run it.** A custom script can change files and send data over the network. If you trust it, choose **Add to Menu Bar… → Run and Add**. Pipit runs the script immediately and shows the result in the window and the menu bar.
 
-**Read custom scripts before installing them.** Pipit shows the code for review. Once installed, xbar or SwiftBar can run it immediately with your access to files and the network. Manage custom scripts in your menu bar app’s plugin folder.
+To revise it, open **My Widgets**, select the widget and click **Edit Script**. The last approved version keeps running while you edit. Pipit saves its own copy, so changing the original file won’t change your widget.
+
+Scripts can combine feeds, call local tools and build [menus with colors, links and submenus](docs/widgets.md#custom-scripts).
+
+## Already using xbar or SwiftBar?
+
+Pipit runs widgets on its own. To keep using [xbar](https://github.com/matryer/xbar) or [SwiftBar](https://github.com/swiftbar/SwiftBar), choose it in **Settings → Run new widgets in**. For SwiftBar, select the same plugin folder in both apps. Existing plugins stay where they are.
 
 ## Share a widget
 

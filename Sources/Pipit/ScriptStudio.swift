@@ -12,12 +12,78 @@ struct ScriptStudio: View {
     @State private var previous: CustomScript?
     @State private var settings = false
     @State private var installed: URL?
-    @State private var savedText = ""
+    @State private var saved: CustomScript?
+    @State private var showingWidget = false
     @State private var discard = false
 
+    init(work: Workspace) {
+        self.work = work
+        if let pin = work.menuBar.pin(work.scriptID), let stored = pin.script {
+            _script = State(initialValue: stored)
+            _saved = State(initialValue: stored)
+            _showingWidget = State(initialValue: pin.enabled)
+        } else {
+            _wish = State(initialValue: work.prompt)
+        }
+    }
+
     var body: some View {
-        @Bindable var prefs = work.preferences
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
+            if showingWidget, let live { widgetView(live) }
+            else { editor }
+        }
+        .padding(20).frame(width: 668, height: 518)
+        .tint(Color.jade)
+        .interactiveDismissDisabled(unsaved)
+        .onDisappear { task?.cancel() }
+        .onChange(of: script) { installed = nil; errorText = nil }
+        .sheet(isPresented: $settings) { SettingsView(work: work) }
+        .confirmationDialog("Close without saving this script?", isPresented: $discard, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) { dismiss() }
+        }
+    }
+
+    private var pin: Pin? { work.menuBar.pin(work.scriptID) }
+    private var live: LiveWidget? { work.scriptID.flatMap { work.menuBar.running[$0] } }
+    private var externalHost: PluginHost? { work.scriptID == nil ? work.preferences.externalHost : nil }
+    private var unsaved: Bool { !script.script.isEmpty && script != saved && script != pin?.script && installed == nil }
+    private var action: String {
+        if let host = externalHost { return "Add to \(host.rawValue)…" }
+        return live == nil ? "Add to Menu Bar…" : "Update Widget…"
+    }
+
+    private func widgetView(_ live: LiveWidget) -> some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text(verbatim: live.pin.name).font(.headline).lineLimit(1)
+                Spacer()
+                Button("Edit Script") { showingWidget = false }
+            }
+            ZStack {
+                if let menu = live.menu {
+                    MenuPreview(menu: menu) { live.refresh() }
+                } else if let problem = live.problem, !live.refreshing {
+                    VStack(spacing: 10) {
+                        Text("Couldn’t refresh \(live.pin.name)").font(.headline)
+                        Text(problem).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button("Try Again") { live.refresh() }
+                    }.frame(maxWidth: 360)
+                } else { WaitingBird() }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                if live.refreshing { Text("Refreshing…") }
+                else if live.menu != nil {
+                    Label("In your menu bar · Refreshes every \(live.pin.interval.label)", systemImage: "checkmark")
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }.foregroundStyle(.secondary)
+        }
+    }
+
+    private var editor: some View {
+        let prefs = work.preferences
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Custom Script").font(.headline)
                 Spacer()
@@ -27,7 +93,7 @@ struct ScriptStudio: View {
                 if script.script.isEmpty {
                     Button("Office Hours Example") { script = .example }
                 }
-                Button("Open…") { open() }
+                if work.scriptID == nil { Button("Open…") { open() }.disabled(task != nil) }
             }
             HStack {
                 TextField("Describe a script or a change…", text: $wish, axis: .vertical)
@@ -60,10 +126,16 @@ struct ScriptStudio: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
             if let errorText { Note(text: errorText) }
-            if let installed {
+            else if let installed {
                 Button("Show \(installed.lastPathComponent) in Finder") { NSWorkspace.shared.activateFileViewerSelecting([installed]) }
+            } else if pin?.needsReview == true {
+                Text("This script changed outside Pipit. Review it before running it again.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if live != nil {
+                Text("Your changes won’t run until you approve them.")
+                    .font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Pipit never runs this code. Review it before adding it to your menu bar.")
+                Text("Review the code before you run it. Scripts can change files and send data over the network.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             HStack {
@@ -72,25 +144,15 @@ struct ScriptStudio: View {
                 }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Save as Text…") { save() }.disabled(script.script.isEmpty)
-                Picker("Add to", selection: $prefs.host) {
-                    ForEach(PluginHost.allCases) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().fixedSize()
-                Button("Add to \(prefs.host.rawValue)…") { review() }
-                    .buttonStyle(.borderedProminent).disabled(script.script.isEmpty || task != nil || installed != nil)
+                if live != nil && script == pin?.script {
+                    Button("Show Widget") { showingWidget = true }.buttonStyle(.borderedProminent).disabled(task != nil)
+                } else {
+                    Button(action) { review() }
+                        .buttonStyle(.borderedProminent).disabled(script.script.isEmpty || task != nil || installed != nil)
+                }
             }
-        }.padding(20).frame(width: 668, height: 518)
-        .tint(Color.jade)
-        .interactiveDismissDisabled(unsaved)
-        .onAppear { wish = work.prompt }
-        .onDisappear { task?.cancel() }
-        .onChange(of: script) { installed = nil; errorText = nil }
-        .sheet(isPresented: $settings) { SettingsView(work: work) }
-        .confirmationDialog("Close without saving this script?", isPresented: $discard, titleVisibility: .visible) {
-            Button("Discard Script", role: .destructive) { dismiss() }
         }
     }
-
-    var unsaved: Bool { !script.script.isEmpty && script.script != savedText && installed == nil }
 
     private func generate() {
         let prefs = work.preferences
@@ -119,7 +181,23 @@ struct ScriptStudio: View {
             let value = script
             _ = try value.bytes()
             let prefs = work.preferences
-            let host = prefs.host
+            guard let host = externalHost else {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Run “\(value.name)” in Pipit?"
+                alert.informativeText = "This script can read and change files and send data over the network. Only run code you trust.\n\nPipit will run it now, every \(value.interval.label) and when you reopen Pipit. Turn it off in My Widgets."
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: live == nil ? "Run and Add" : "Run and Update").hasDestructiveAction = true
+                guard alert.runModal() == .alertSecondButtonReturn else { return }
+                let item = Pin(.script(value), id: work.scriptID ?? UUID())
+                try work.menuBar.save(item)
+                work.scriptID = item.id
+                saved = value
+                previous = nil
+                errorText = nil
+                showingWidget = true
+                return
+            }
             if prefs.folder(for: host) == nil && !prefs.chooseFolder(shared: false) { return }
             guard let folder = prefs.folder(for: host) else { return }
             let alert = NSAlert()
@@ -139,15 +217,10 @@ struct ScriptStudio: View {
         panel.allowedContentTypes = [.plainText, .shellScript, .script]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            guard let bytes = try handle.read(upToCount: 196608), bytes.count < 196608,
-                  let text = String(data: bytes, encoding: .utf8) else { throw Problem("Choose a UTF-8 script under 192 KB.") }
+            let opened = try CustomScript.open(url)
             previous = script
-            let parts = url.lastPathComponent.split(separator: ".")
-            script = CustomScript(name: String(parts.first ?? "Script").replacingOccurrences(of: "custom-", with: ""),
-                                  interval: parts.count > 2 ? Interval(rawValue: String(parts[1])) ?? .five : .five, script: text)
-            savedText = text
+            script = opened
+            saved = opened
         } catch { errorText = error.localizedDescription }
     }
 
@@ -158,7 +231,7 @@ struct ScriptStudio: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try Data(script.script.utf8).write(to: url, options: .atomic)
-                savedText = script.script
+                saved = script
             } catch { errorText = error.localizedDescription }
         }
     }

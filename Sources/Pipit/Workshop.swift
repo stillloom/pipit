@@ -94,10 +94,10 @@ extension Workspace {
         let oldWish = originalWish
         let wasSaved = previous.map { saved.contains($0) } ?? false
         let installed = viewing
-        display(widget, installation: installed)
+        display(widget, installation: installed, nativeID: nativeID)
         originalWish = wish ?? oldWish
         if let previous { history = chain + [previous] }
-        if (wasSaved || wish != nil) && installed == nil { keep(widget, replacing: previous) }
+        if (wasSaved || wish != nil) && installed == nil && nativeID == nil { keep(widget, replacing: previous) }
     }
 
     func setInterval(_ interval: Interval) {
@@ -112,7 +112,7 @@ extension Workspace {
         let rest = history
         let quote = originalWish
         if let draft, saved.contains(draft) { keep(previous, replacing: draft) }
-        display(previous, installation: viewing)
+        display(previous, installation: viewing, nativeID: nativeID)
         originalWish = quote
         history = rest
     }
@@ -126,16 +126,42 @@ extension Workspace {
             } catch { problem = error.localizedDescription }
         } else {
             // Feeds must be reviewed in the editor before running.
-            if item.source != nil || preferences.host.appURL == nil {
+            if item.source != nil {
                 display(item)
                 return
             }
-            if preferences.folder(for: preferences.host) == nil && !preferences.chooseFolder(shared: false) { return }
-            guard let url = preferences.folder(for: preferences.host) else { return }
+            guard let host = preferences.externalHost else {
+                do {
+                    try menuBar.save(Pin(.widget(item)))
+                    saved.removeAll { $0 == item }
+                } catch { problem = error.localizedDescription }
+                return
+            }
+            if host.appURL == nil { display(item); return }
+            if preferences.folder(for: host) == nil && !preferences.chooseFolder(shared: false) { return }
+            guard let url = preferences.folder(for: host) else { return }
             do {
-                _ = try Installation.install(item, in: url, host: preferences.host)
+                _ = try Installation.install(item, in: url, host: host)
                 refreshLibrary()
             } catch { problem = error.localizedDescription }
         }
+    }
+
+    func open(_ pin: Pin) {
+        switch pin.content {
+        case .widget(let widget): display(widget, nativeID: pin.id)
+        case .script:
+            scriptID = pin.id
+            showScript = true
+        }
+    }
+
+    func toggle(_ pin: Pin) {
+        if pin.needsReview { open(pin); return }
+        do {
+            var changed = pin
+            changed.enabled.toggle()
+            try menuBar.save(changed)
+        } catch { problem = error.localizedDescription }
     }
 }

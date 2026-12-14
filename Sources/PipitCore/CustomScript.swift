@@ -24,6 +24,22 @@ public struct CustomScript: Codable, Equatable, Sendable {
         "custom-\(Widget(name, "", []).fileStem).\(interval.rawValue).sh"
     }
 
+    public static func open(_ url: URL) throws -> CustomScript {
+        let bytes = try Files.read(url, limit: 196608)
+        guard bytes.count < 196608, let text = String(data: bytes, encoding: .utf8) else {
+            throw Problem("Choose a UTF-8 script under 192 KB.")
+        }
+        let parts = url.lastPathComponent.split(separator: ".")
+        var name = String(parts.first ?? "Script")
+        if name.hasPrefix("custom-") {
+            name = name.dropFirst(7).split(separator: "-").map {
+                ["ai", "api", "cpu", "gpu", "ram", "vpn"].contains($0) ? $0.uppercased() : $0.capitalized
+            }.joined(separator: " ")
+        }
+        let interval = parts.count > 2 ? Interval(rawValue: String(parts[1])) : nil
+        return CustomScript(name: name, interval: interval ?? .five, script: text)
+    }
+
     public func bytes() throws -> Data {
         _ = try Widget(name, "Custom", []).validated()
         let hidden = CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\n\t"))
@@ -45,13 +61,35 @@ public struct CustomScript: Codable, Equatable, Sendable {
         return url
     }
 
+    /// Only call with the saved copy approved in Custom Script. Never run the
+    /// original file, a model reply, or an editor buffer on a timer.
+    public func runReviewed() async throws -> WidgetMenuContent {
+        try Task.checkCancellation()
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent("pipit-script-\(UUID().uuidString)")
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: directory) }
+        let file = try installReviewed(in: directory)
+        let home = fm.homeDirectoryForCurrentUser.path
+        var environment = ProcessInfo.processInfo.environment.filter { ["LANG", "USER", "LOGNAME", "TZ"].contains($0.key) }
+        environment["HOME"] = home
+        environment["TMPDIR"] = fm.temporaryDirectory.path
+        environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin"
+        let result = try await CLIProcess().run(executable: file, arguments: [], environment: environment, timeout: 15)
+        guard result.status == 0 else {
+            throw Problem("The script exited with status \(result.status). Check the commands and file paths.")
+        }
+        return try WidgetMenuContent(scriptOutput: result.stdout)
+    }
+
     static let instructions = """
-    Write a complete readable macOS xbar and SwiftBar plugin. Return JSON only.
+    Write a complete readable macOS xbar and SwiftBar plugin for Pipit. Return JSON only.
     Use the shape {"name":"Short name","interval":"5m","script":"#!/bin/zsh -f\\n..."}.
     Allowed intervals are 10s, 1m, 5m, 15m, 30m or 1h. Encode newlines in JSON.
     Prefer zsh with system tools and absolute paths. No third party packages.
     Print a compact title, then --- on its own line, then menu rows. Use -- for submenus.
-    Support colors and href=https://... as appropriate. Add Refresh | refresh=true. Escape remote text before printing it.
+    Supported attributes are color=green (or other colors or #RRGGBB), href=https://... and refresh=true.
+    No bash actions. Add Refresh | refresh=true. Escape remote text before printing it. Finish within 15 seconds.
     No pipes, control characters or newlines inside any value. Never evaluate remote data as code.
     Use HTTPS, small replies and short timeouts. Handle offline and error conditions honestly.
     Keep it read-only by default. Never modify settings, install software, collect credentials, embed secrets,

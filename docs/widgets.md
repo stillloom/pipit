@@ -36,8 +36,29 @@ Use a public HTTPS endpoint that returns JSON directly. Pipit supports one GET r
 
 Review the address before loading a preview or installing a widget. Each refresh contacts that server from your Mac. The server sees the request, including your IP address. Field values are rendered as plain text. A feed that times out, changes shape or returns too much data shows an unavailable reading.
 
-## How installation works
+## How widgets run
 
-Pipit validates the file, encodes the data and appends a fixed renderer to produce an executable `pipit-name.1m.sh` file. It uses tools included in macOS. You can close Pipit after installation. The host app runs the script on the schedule in the filename.
+Pipit validates each definition and renders it with tools included in macOS. **Add to Menu Bar** keeps the widget running in Pipit, even with the window closed. You can pause it in **My Widgets**.
+
+For xbar or SwiftBar, **File → Export Plugin** combines the definition and the renderer in an executable file such as `pipit-name.1m.sh`. The other app reads the schedule from the filename.
 
 Only install executable plugins you trust. A `.sh` file from someone else can run arbitrary commands. Prefer sharing `.pipit` files so your own copy of Pipit builds the plugin.
+
+## Custom scripts
+
+Open **File → Custom Script**. Give the script a name, choose a refresh interval and write or paste the code. The first line of output goes in the menu bar. A line containing `---` starts the menu. Here’s a clock with a submenu.
+
+```sh
+#!/bin/sh
+echo "NY $(TZ=America/New_York /bin/date +%H:%M)"
+echo '---'
+echo 'Other offices'
+echo "--London  $(TZ=Europe/London /bin/date +%H:%M)"
+echo "--Tokyo   $(TZ=Asia/Tokyo /bin/date +%H:%M)"
+echo '---'
+echo 'Refresh | refresh=true'
+```
+
+Prefix a row with `--` for each level of nesting. Use another `---` for a separator. After a vertical bar, add space-separated attributes such as `color=green`, `color=#147A4E`, `href=https://example.com` or `refresh=true`. Pipit opens HTTPS links on click and ignores shell commands in menu attributes.
+
+Pipit runs the approved script with your user account in an empty temporary directory. Use absolute paths for local files. Keep each run under 15 seconds and print up to 500 rows of UTF-8 text. A script can read or change files and contact the network. Review the entire script before you approve it.

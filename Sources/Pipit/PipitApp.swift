@@ -3,17 +3,27 @@ import PipitCore
 
 @main
 struct PipitApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var work: Workspace
 
     init() {
         var defaults = UserDefaults.standard
+        var directory = URL.applicationSupportDirectory.appendingPathComponent("com.stillloom.pipit")
         #if DEBUG
         if CommandLine.arguments.contains("--screenshots") {
-            defaults = UserDefaults(suiteName: "com.stillloom.pipit.Screenshots")!
-            defaults.removePersistentDomain(forName: "com.stillloom.pipit.Screenshots")
+            let suite = "com.stillloom.pipit.Screenshots"
+            defaults = UserDefaults(suiteName: suite)!
+            if !CommandLine.arguments.contains("--check-relaunch") { defaults.removePersistentDomain(forName: suite) }
+            directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+            if !CommandLine.arguments.contains("--check-relaunch") {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent("MenuBar.json"))
+            }
         }
         #endif
-        _work = State(initialValue: Workspace(preferences: Preferences(defaults: defaults)))
+        let store = PinStore(directory: directory, defaults: defaults)
+        let work = Workspace(preferences: Preferences(defaults: defaults), menuBar: MenuBar(store: store))
+        _work = State(initialValue: work)
+        delegate.menuBar = work.menuBar
     }
 
     var body: some Scene {
@@ -68,12 +78,26 @@ struct PipitApp: App {
     }
 }
 
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var menuBar: MenuBar?
+    func applicationDidFinishLaunching(_ notification: Notification) { menuBar?.restore() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) { menuBar?.stopAll() }
+}
+
 struct WindowActions: ViewModifier {
     @Bindable var work: Workspace
+    @Environment(\.openWindow) private var openWindow
     func body(content: Content) -> some View {
         content
+            .onAppear {
+                work.menuBar.openPipit = { [openWindow] in
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
+                }
+            }
             .sheet(isPresented: $work.showSettings, onDismiss: work.refreshLibrary) { SettingsView(work: work) }
-            .sheet(isPresented: $work.showScript) { ScriptStudio(work: work) }
+            .sheet(isPresented: $work.showScript, onDismiss: { work.scriptID = nil }) { ScriptStudio(work: work) }
             .sheet(isPresented: $work.showHost) { GetHost(work: work) }
             .sheet(isPresented: $work.showEditor) {
                 if let draft = work.draft { Editor(work: work, widget: draft) }
