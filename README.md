@@ -47,6 +47,8 @@ Requests count toward your plan’s usage limits. Pipit checks your sign-in befo
 
 For a second account or a custom installation, open **Settings → Options**. You can choose the command, set a model or select the account folder you use for `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 
+If Pipit can’t find Node.js, run `node -p 'process.execPath'` in Terminal. Copy the path, click **Choose Node.js…** in Pipit, press **⇧⌘G** and paste it. Your existing sign-in still works.
+
 For a local model, choose [Ollama](https://ollama.com) in **Settings**. For API billing, choose **Claude API** or **OpenAI API** and add your key.
 
 ## Custom scripts

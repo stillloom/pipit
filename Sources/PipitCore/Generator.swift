@@ -49,9 +49,10 @@ public struct Generator: Sendable {
     private let key: String
     private let subscription: Subscription?
 
-    public init(provider: Provider, model: String = "", key: String = "", executable: URL? = nil, folder: URL? = nil) {
+    public init(provider: Provider, model: String = "", key: String = "", executable: URL? = nil,
+                folder: URL? = nil, node: URL? = nil) {
         self.provider = provider
-        self.subscription = provider.tool.map { Subscription($0, executable: executable, folder: folder) }
+        self.subscription = provider.tool.map { Subscription($0, executable: executable, folder: folder, node: node) }
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = trimmed.isEmpty ? provider.defaultModel : trimmed
         self.key = key.trimmingCharacters(in: .whitespacesAndNewlines)

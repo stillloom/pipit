@@ -4,6 +4,7 @@ import PipitCore
 struct ToolPaths: Hashable {
     var executable: URL?
     var folder: URL?
+    var node: URL?
 }
 
 struct SubscriptionSettings: View {
@@ -14,7 +15,9 @@ struct SubscriptionSettings: View {
     @State private var advanced = false
     @State private var checking = true
     @State private var errorText: String?
+    @State private var issue: SubscriptionIssue?
     @State private var detected: URL?
+    @State private var runtime: URL?
     @State private var attempt = 0
     @State private var copied = false
 
@@ -35,7 +38,9 @@ struct SubscriptionSettings: View {
                 HStack {
                     if detected == nil {
                         Link("Install \(tool.title) ↗", destination: tool.setup)
-                    } else {
+                    } else if issue == .needsNode(tool) {
+                        Button("Choose Node.js…", action: chooseNode)
+                    } else if issue == .signIn(tool) {
                         Button(copied ? "Copied" : "Copy Sign-In Command") {
                             let client = Subscription(tool, executable: detected, folder: paths.folder)
                             NSPasteboard.general.clearContents()
@@ -63,8 +68,15 @@ struct SubscriptionSettings: View {
                 panel.prompt = "Choose"
                 panel.showsHiddenFiles = true
                 panel.resolvesAliases = false
-                if panel.runModal() == .OK, let url = panel.url { paths.executable = url }
-            } reset: { paths.executable = nil }
+                if panel.runModal() == .OK, let url = panel.url {
+                    paths = ToolPaths(executable: url, folder: paths.folder)
+                }
+            } reset: { paths = ToolPaths(folder: paths.folder) }
+            if runtime != nil || paths.node != nil {
+                location("Node.js", url: runtime, custom: paths.node != nil, choose: chooseNode) {
+                    paths.node = nil
+                }
+            }
             location("Account folder", url: paths.folder, custom: paths.folder != nil) {
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = true
@@ -81,8 +93,10 @@ struct SubscriptionSettings: View {
             verified = nil
             copied = false
             checking = true
-            let client = Subscription(tool, executable: paths.executable, folder: paths.folder)
+            let client = Subscription(tool, executable: paths.executable, folder: paths.folder, node: paths.node)
             detected = client.installed ? client.executable : nil
+            runtime = client.node
+            issue = nil
             do {
                 try await client.check()
                 guard !Task.isCancelled else { return }
@@ -91,12 +105,22 @@ struct SubscriptionSettings: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 errorText = error.localizedDescription
+                issue = error as? SubscriptionIssue
             }
             checking = false
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if errorText != nil && !checking { attempt += 1 }
         }
+    }
+
+    private func chooseNode() {
+        let panel = NSOpenPanel()
+        panel.message = "Run node -p 'process.execPath' in Terminal. Press ⇧⌘G here and paste the path."
+        panel.prompt = "Choose Node.js"
+        panel.showsHiddenFiles = true
+        panel.resolvesAliases = false
+        if panel.runModal() == .OK, let url = panel.url { paths.node = url }
     }
 
     private func location(_ title: String, url: URL?, custom: Bool, choose: @escaping () -> Void,

@@ -11,16 +11,11 @@ public enum SubscriptionTool: String, Sendable {
     }
 
     public func locate(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
-        let fm = FileManager.default
         // Finder doesn't read a user's shell profile. Resolve common native and
         // npm installs without starting a login shell or running its startup code.
         var paths = [".local/bin", ".volta/bin", ".npm-global/bin", ".bun/bin", "Library/pnpm"]
             .map { home.appendingPathComponent($0) }
-        let nvm = home.appendingPathComponent(".nvm/versions/node")
-        if let versions = try? fm.contentsOfDirectory(at: nvm, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            paths += versions.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedDescending }
-                .map { $0.appendingPathComponent("bin") }
-        }
+        paths += NodeRuntime.versionBins(home.appendingPathComponent(".nvm/versions/node"))
         paths += ["/opt/homebrew/bin", "/usr/local/bin"].map { URL(fileURLWithPath: $0) }
         if self == .codex { paths.append(URL(fileURLWithPath: "/Applications/Codex.app/Contents/Resources")) }
         return paths.map { $0.appendingPathComponent(rawValue) }.first(where: Self.isExecutable)
@@ -32,15 +27,35 @@ public enum SubscriptionTool: String, Sendable {
     }
 }
 
+public enum SubscriptionIssue: LocalizedError, Equatable {
+    case needsNode(SubscriptionTool)
+    case signIn(SubscriptionTool)
+    case checkFailed(SubscriptionTool, Int32)
+
+    public var errorDescription: String? {
+        switch self {
+        case .needsNode(let tool):
+            "Pipit can’t find Node.js to start \(tool.title)."
+        case .signIn(let tool):
+            "Sign in with \(tool.account) in Terminal, then check again."
+        case .checkFailed(let tool, let code):
+            code == 0 ? "\(tool.title) didn’t identify the account. Check the command in Options."
+                      : "\(tool.title) couldn’t check your account (exit \(code)). Check the command in Options."
+        }
+    }
+}
+
 public struct Subscription: Sendable {
     public let tool: SubscriptionTool
     public let executable: URL?
     public let folder: URL?
+    public let node: URL?
 
-    public init(_ tool: SubscriptionTool, executable: URL? = nil, folder: URL? = nil) {
+    public init(_ tool: SubscriptionTool, executable: URL? = nil, folder: URL? = nil, node: URL? = nil) {
         self.tool = tool
         self.executable = executable ?? tool.locate()
         self.folder = folder
+        self.node = node ?? self.executable.flatMap { NodeRuntime.isLauncher($0) ? NodeRuntime.locate(beside: $0) : nil }
     }
 
     func environment(_ parent: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
@@ -48,8 +63,9 @@ public struct Subscription: Sendable {
         // own session environment. The CLI manages its normal account storage.
         let allowed = ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_CTYPE", "TZ"]
         var result = parent.filter { allowed.contains($0.key) }
-        let bin = executable?.deletingLastPathComponent().path
-        result["PATH"] = ([bin].compactMap { $0 } + ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin"]).joined(separator: ":")
+        let bins = [node, executable].compactMap { $0?.deletingLastPathComponent().path }
+        let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin"]
+        result["PATH"] = (bins + system).joined(separator: ":")
         result["NO_COLOR"] = "1"
         if let folder { result[tool.homeVariable] = folder.path }
         return result
@@ -68,6 +84,9 @@ public struct Subscription: Sendable {
         guard let executable, installed else {
             throw Problem("Install \(tool.title) or choose its location.")
         }
+        if let node, node.lastPathComponent != "node" || node.path.contains(":") || !SubscriptionTool.isExecutable(node) {
+            throw SubscriptionIssue.needsNode(tool)
+        }
         if let folder, (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true {
             throw Problem("The account folder is unavailable. Choose another folder or use the default.")
         }
@@ -82,16 +101,21 @@ public struct Subscription: Sendable {
     }
 
     func validateLogin(_ result: CLIProcess.Result) throws {
-        let signIn = Problem("Sign in with \(tool.account) in Terminal, then check again.")
+        let signIn = SubscriptionIssue.signIn(tool)
         guard result.status == 0 else {
             if let failure = commandError(result) { throw failure }
-            throw signIn
+            if tool == .claude, let reply = try? JSONSerialization.jsonObject(with: result.stdout) as? [String: Any],
+               reply["loggedIn"] as? Bool == false { throw signIn }
+            throw SubscriptionIssue.checkFailed(tool, result.status)
         }
         switch tool {
         case .codex:
             let lines = String(decoding: result.stdout + Data([10]) + result.stderr, as: UTF8.self)
                 .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            guard lines.contains("logged in using chatgpt") else { throw signIn }
+            if lines.contains(where: { $0.hasPrefix("api key configured") || $0.hasPrefix("logged in using an api key") }) {
+                throw signIn
+            }
+            guard lines.contains("logged in using chatgpt") else { throw SubscriptionIssue.checkFailed(tool, result.status) }
         case .claude:
             struct Auth: Decodable {
                 let loggedIn: Bool
@@ -154,8 +178,11 @@ public struct Subscription: Sendable {
         return reply.result
     }
 
-    private func commandError(_ result: CLIProcess.Result) -> Problem? {
+    private func commandError(_ result: CLIProcess.Result) -> Error? {
         let text = String(decoding: result.stderr + result.stdout, as: UTF8.self).lowercased()
+        if result.status == 127 && (text.contains("env: node:") || text.contains("node: command not found") || text.contains("node: not found")) {
+            return SubscriptionIssue.needsNode(tool)
+        }
         if text.contains("unknown option") || text.contains("unexpected argument") || text.contains("unrecognized option") {
             return Problem("Update \(tool.title) to use it with Pipit.")
         }
@@ -163,7 +190,7 @@ public struct Subscription: Sendable {
             return Problem("\(tool.title) reached a usage limit. Try again later or choose another provider.")
         }
         if text.contains("not logged in") || text.contains("unauthorized") {
-            return Problem("Sign in with \(tool.account) in Terminal, then check again.")
+            return SubscriptionIssue.signIn(tool)
         }
         return nil
     }
