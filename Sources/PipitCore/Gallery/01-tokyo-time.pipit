@@ -1,0 +1,10 @@
+{
+  "name": "Tokyo time",
+  "title": "TYO {time:Asia/Tokyo}",
+  "menu": [
+    "Tokyo   {time:Asia/Tokyo}",
+    "{weekday:Asia/Tokyo}, {date:Asia/Tokyo}",
+    "Local time   {time}"
+  ],
+  "interval": "1m"
+}

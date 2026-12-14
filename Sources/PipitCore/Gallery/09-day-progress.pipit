@@ -1,0 +1,10 @@
+{
+  "name": "Day progress",
+  "title": "{dayBar}  {day}",
+  "menu": [
+    "{weekday}, {date}",
+    "Month   {month}",
+    "Year   {year}"
+  ],
+  "interval": "5m"
+}

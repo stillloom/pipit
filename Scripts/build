@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p dist
+stage="$(mktemp -d .build/stage.XXXXXX)"
+trap 'rm -rf "$stage"' EXIT
+app="$stage/Pipit.app"
+contents="$app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+binaries=()
+for arch in ${PIPIT_ARCHS:-$(uname -m)}; do
+    flags=(-c release --triple "$arch-apple-macosx14.0")
+    Scripts/swift build "${flags[@]}" -j 4
+    bin="$(Scripts/swift build "${flags[@]}" --show-bin-path)"
+    binaries+=("$bin/Pipit")
+done
+lipo -create "${binaries[@]}" -output "$contents/MacOS/Pipit"
+strip -x "$contents/MacOS/Pipit"
+cp -R "$bin/Pipit_PipitCore.bundle" "$contents/Resources/"
+cp Assets/Info.plist "$contents/"
+cp LICENSE "$contents/Resources/"
+Scripts/swift Scripts/Icon.swift "$stage"
+iconutil -c icns "$stage/Pipit.iconset" -o "$contents/Resources/Pipit.icns"
+plutil -lint "$contents/Info.plist"
+if [[ -n "${CODE_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --sign "$CODE_SIGN_IDENTITY" --options runtime --timestamp "$app"
+else
+    codesign --force --sign - --timestamp=none "$app"
+fi
+codesign --verify --strict "$app"
+if [[ -d dist/Pipit.app ]]; then mv dist/Pipit.app "$stage/previous.app"; fi
+mv "$app" dist/Pipit.app
+echo "Built $PWD/dist/Pipit.app"

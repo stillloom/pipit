@@ -1,0 +1,9 @@
+{
+  "name": "Uptime",
+  "title": "↑ {uptime}",
+  "menu": [
+    "Time since startup",
+    "{free} available"
+  ],
+  "interval": "1m"
+}

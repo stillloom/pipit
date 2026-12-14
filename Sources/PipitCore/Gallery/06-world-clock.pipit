@@ -1,0 +1,11 @@
+{
+  "name": "World clock",
+  "title": "LON {time:Europe/London}",
+  "menu": [
+    "New York   {time:America/New_York}",
+    "London   {time:Europe/London}",
+    "Mumbai   {time:Asia/Kolkata}",
+    "Tokyo   {time:Asia/Tokyo}"
+  ],
+  "interval": "1m"
+}

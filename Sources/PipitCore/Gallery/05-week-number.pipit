@@ -1,0 +1,9 @@
+{
+  "name": "Week number",
+  "title": "W{week}",
+  "menu": [
+    "{weekday}, {date}",
+    "Day {yearDay} of the year"
+  ],
+  "interval": "1h"
+}

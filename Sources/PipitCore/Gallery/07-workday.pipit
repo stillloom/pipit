@@ -1,0 +1,9 @@
+{
+  "name": "Workday",
+  "title": "{workBar}  {workday}",
+  "menu": [
+    "{time}   ·   09:00 – 17:00",
+    "{workday} of the workday"
+  ],
+  "interval": "5m"
+}

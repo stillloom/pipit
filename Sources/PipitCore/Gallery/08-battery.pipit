@@ -1,0 +1,9 @@
+{
+  "name": "Battery",
+  "title": "{battery}",
+  "menu": [
+    "{power}",
+    "Uptime   {uptime}"
+  ],
+  "interval": "1m"
+}

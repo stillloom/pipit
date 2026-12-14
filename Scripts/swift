@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+# Prefer a complete Xcode toolchain when the active CLT has duplicate module maps.
+headers=/Library/Developer/CommandLineTools/usr/include/swift
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" = /Library/Developer/CommandLineTools && -e "$headers/bridging.modulemap" && -e "$headers/module.modulemap" ]]; then
+    for app in /Applications/Xcode.app /Applications/Xcode*.app; do
+        if [[ -d "$app/Contents/Developer" ]]; then
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            break
+        fi
+    done
+fi
+exec xcrun swift "$@"

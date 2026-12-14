@@ -1,0 +1,10 @@
+{
+  "name": "Mac at a glance",
+  "title": "{free} free",
+  "menu": [
+    "Storage   {free} available",
+    "Battery   {battery}",
+    "Uptime   {uptime}"
+  ],
+  "interval": "5m"
+}

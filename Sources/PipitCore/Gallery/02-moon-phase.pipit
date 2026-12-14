@@ -1,0 +1,10 @@
+{
+  "name": "Moon phase",
+  "title": "{moon}  {illumination}",
+  "menu": [
+    "{phase}",
+    "{illumination} illuminated",
+    "{date}"
+  ],
+  "interval": "1h"
+}
